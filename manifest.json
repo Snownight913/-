@@ -1,7 +1,7 @@
 {
   "name": "Prompt Atelier",
   "short_name": "提示词画廊",
-  "description": "Prompt Atelier，提示词、画师与角色收藏管理工具",
+  "description": "提示工作室，提示词、画师与角色收藏管理工具",
   "id": "./",
   "start_url": "./",
   "scope": "./",
@@ -12,16 +12,16 @@
   "lang": "zh-CN",
   "icons": [
     {
-      "src": "icon-192.png",
+      "src": "/-/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon-512.png",
+      "src": "/-/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "maskable"
     }
   ]
 }
