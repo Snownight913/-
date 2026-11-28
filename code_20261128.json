@@ -1,0 +1,15 @@
+{
+  "name": "Prompt Atelier",
+  "short_name": "提示词画廊",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#e8ebf0",
+  "theme_color": "#8b7fd6",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%238b7fd6'/><text x='50' y='65' font-size='60' fill='white' text-anchor='middle'>🎨</text></svg>",
+      "sizes": "100x100",
+      "type": "image/svg+xml"
+    }
+  ]
+}
