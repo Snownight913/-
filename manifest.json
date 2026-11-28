@@ -1,14 +1,14 @@
 {
   "name": "Prompt Atelier",
-  "short_name": "提示词画廊",
-  "description": "提示工作室，提示词、画师与角色收藏管理工具",
+  "short_name": "雪集",
+  "description": "提示词、画师串与角色收藏管理工具",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#e8ebf0",
-  "theme_color": "#8b7fd6",
+  "theme_color": "transparent",
   "lang": "zh-CN",
   "icons": [
     {
