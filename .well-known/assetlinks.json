@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.snownight913.twa",
+        "sha256_cert_fingerprints": ["EF:8A:8A:37:95:77:5E:F6:F9:EB:17:99:32:6B:E5:B6:50:3D:21:58:E2:33:D7:74:93:18:23:FD:FC:68:7A:ED"]
+      }
+    }]
