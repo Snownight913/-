@@ -1,27 +1,27 @@
 {
-  "名称": "提示Atelier",
-  "短名称": "提示词画廊",
-  "描述": "提示工作室，提示词、画师与角色收藏管理工具",
-  "ID": "./",
+  "name": "Prompt Atelier",
+  "short_name": "提示词画廊",
+  "description": "Prompt Atelier，提示词、画师与角色收藏管理工具",
+  "id": "./",
   "start_url": "./",
-  "范围": "./",
-  "显示": "独立",
-  "方向": "纵向",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#e8ebf0",
-  "主题_颜色": "#8b7fd6",
+  "theme_color": "#8b7fd6",
   "lang": "zh-CN",
-  "图标": [
+  "icons": [
     {
-      "src": "图标-192.png",
-      "大小": "192x192",
-      "类型": 图像/png",
-      "目的": "任何"
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
     },
     {
       "src": "icon-512.png",
-      "大小": "512x512",
-      "类型": 图像/png",
-      "目的": "任何可遮罩的"
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }
