@@ -1,27 +1,27 @@
 {
-  "name": "Prompt Atelier",
-  "short_name": "提示词画廊",
-  "description": "Prompt Atelier，提示词、画师与角色收藏管理工具",
-  "id": "./",
+  "名称": "提示Atelier",
+  "短名称": "提示词画廊",
+  "描述": "提示工作室，提示词、画师与角色收藏管理工具",
+  "ID": "./",
   "start_url": "./",
-  "scope": "./",
-  "display": "standalone",
-  "orientation": "portrait",
+  "范围": "./",
+  "显示": "独立",
+  "方向": "纵向",
   "background_color": "#e8ebf0",
-  "theme_color": "#8b7fd6",
+  "主题_颜色": "#8b7fd6",
   "lang": "zh-CN",
-  "icons": [
+  "图标": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%238b7fd6'/%3E%3Ctext x='50' y='66' font-size='56' fill='white' text-anchor='middle'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E",
-      "sizes": "192x192",
-      "type": "image/svg+xml",
-      "purpose": "any"
+      "src": "图标-192.png",
+      "大小": "192x192",
+      "类型": 图像/png",
+      "目的": "任何"
     },
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%238b7fd6'/%3E%3Ctext x='50' y='66' font-size='56' fill='white' text-anchor='middle'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E",
-      "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "src": "icon-512.png",
+      "大小": "512x512",
+      "类型": 图像/png",
+      "目的": "任何可遮罩的"
     }
   ]
 }
