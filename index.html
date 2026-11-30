@@ -370,7 +370,80 @@ input, textarea, select { -webkit-user-select: text; user-select: text; }
 <div class="notice" id="notice"></div>
 
 <script>
-const KEY='prompt-atelier-gallery-v2';
+/* ---------- IndexedDB 极简封装 ---------- */
+const DB_NAME = 'PromptAtelierDB';
+const DB_VERSION = 1;
+const STORE_NAME = 'gallery';
+const DB_KEY = 'main_data';
+const KEY = 'prompt-atelier-gallery-v3';
+const OLD_KEY = 'prompt-atelier-gallery-v2';
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbGet(key) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const store = tx.objectStore(STORE_NAME);
+    const req = store.get(key);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbSet(key, val) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const req = store.put(val, key);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function load() {
+  try {
+    let data = await idbGet(DB_KEY);
+    if (!data) {
+      // 尝试从旧的 localStorage 迁移
+      const oldDataStr = localStorage.getItem(OLD_KEY) || localStorage.getItem('prompt-atelier-gallery-v2');
+      if (oldDataStr) {
+        try {
+          data = JSON.parse(oldDataStr);
+          await idbSet(DB_KEY, data);
+        } catch(e) {}
+      }
+    }
+    return data || {authors:[]};
+  } catch (e) {
+    return {authors:[]};
+  }
+}
+
+function save() {
+  // 后台异步写入 IndexedDB，不再受 5MB 限制
+  idbSet(DB_KEY, db).catch(err => {
+    notify('⚠️ 保存失败，可能是浏览器隐私模式或存储空间严重不足');
+  });
+  // 顺带清理旧的 5MB 限制数据，释放空间
+  localStorage.removeItem(OLD_KEY);
+  localStorage.removeItem('prompt-atelier-gallery-v2');
+}
+/* ----------------------------------- */
+
 const PIN_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="currentColor"/></svg>';
 const STAR_SVG='<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
 const TRASH_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3"/></svg>';
@@ -383,73 +456,33 @@ const MODE_CAROUSEL_SVG='<svg viewBox="0 0 24 24" style="width:14px;height:14px;
 const DEFAULT_STYLES=['2.5D','平涂','厚涂'];
 const UNCAT='未分类';
 
-let db=load(),state={page:'home',author:null,work:null,mode:'grid',slide:0,slideDirection:1,section:'画师串',filters:{version:'V5',owner:'他人'},query:'',authorTag:'全部',workStyles:['全部'],sortAsc:true,sortMode:false,batchEditMode:false,selectedWorks:new Set()},editing=null,imageData=null,parsedParams={};
+let db={authors:[]}, state={page:'home',author:null,work:null,mode:'grid',slide:0,slideDirection:1,section:'画师串',filters:{version:'V5',owner:'他人'},query:'',authorTag:'全部',workStyles:['全部'],sortAsc:true,sortMode:false,batchEditMode:false,selectedWorks:new Set()},editing=null,imageData=null,parsedParams={};
 
-/* ---------- 数据规范化 ---------- */
-db.authors=Array.isArray(db.authors)?db.authors:[];
-db.authorTagsByOwner=db.authorTagsByOwner||{'自用':[],'他人':[]};
-db.authorTagsByOwner['自用']=Array.isArray(db.authorTagsByOwner['自用'])?db.authorTagsByOwner['自用']:[];
-db.authorTagsByOwner['他人']=Array.isArray(db.authorTagsByOwner['他人'])?db.authorTagsByOwner['他人']:[];
-db.styleTags=Array.isArray(db.styleTags)?db.styleTags.slice():DEFAULT_STYLES.slice();
+const $=id=>document.getElementById(id);
+function uid(){return 'id-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7)}
+function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function notify(s){$('notice').textContent=s;$('notice').classList.add('show');clearTimeout(notify.t);notify.t=setTimeout(()=>$('notice').classList.remove('show'),1900)}
+function confirmBox(message,yes){showModal(`<h3>确认一下</h3><div class="confirmtext" style="font-size:13px;color:var(--muted);line-height:1.7">${esc(message)}</div><div class="modalactions"><button class="smallbtn" id="no">取消</button><button class="smallbtn primarytag" id="yes">确定</button></div>`);$('no').onclick=hideModal;$('yes').onclick=()=>{hideModal();yes()}}
+function showModal(html){$('modal').innerHTML=html;$('modalBack').classList.add('show')}
+function hideModal(){$('modalBack').classList.remove('show');editing=null;imageData=null;}
+$('modalBack').onclick=e=>{if(e.target.id==='modalBack')hideModal()};
 
-db.promptAuthors=Array.isArray(db.promptAuthors)?db.promptAuthors:[];
-db.promptAuthorTagsByOwner=db.promptAuthorTagsByOwner||{'自用':[],'他人':[]};
-db.promptAuthorTagsByOwner['自用']=Array.isArray(db.promptAuthorTagsByOwner['自用'])?db.promptAuthorTagsByOwner['自用']:[];
-db.promptAuthorTagsByOwner['他人']=Array.isArray(db.promptAuthorTagsByOwner['他人'])?db.promptAuthorTagsByOwner['他人']:[];
-db.promptStyleTags=Array.isArray(db.promptStyleTags)?db.promptStyleTags:[UNCAT];
-
-db.galleryAuthors=Array.isArray(db.galleryAuthors)?db.galleryAuthors:[];
-db.galleryAuthorTagsByOwner=db.galleryAuthorTagsByOwner||{'自用':[],'他人':[]};
-db.galleryAuthorTagsByOwner['自用']=Array.isArray(db.galleryAuthorTagsByOwner['自用'])?db.galleryAuthorTagsByOwner['自用']:[];
-db.galleryAuthorTagsByOwner['他人']=Array.isArray(db.galleryAuthorTagsByOwner['他人'])?db.galleryAuthorTagsByOwner['他人']:[];
-db.galleryStyleTags=Array.isArray(db.galleryStyleTags)?db.galleryStyleTags:[UNCAT];
-
-db.characterAuthors=Array.isArray(db.characterAuthors)?db.characterAuthors:[];
-db.characterAuthorTagsByOwner=db.characterAuthorTagsByOwner||{'自家':[],'友家':[]};
-db.characterAuthorTagsByOwner['自家']=Array.isArray(db.characterAuthorTagsByOwner['自家'])?db.characterAuthorTagsByOwner['自家']:[];
-db.characterAuthorTagsByOwner['友家']=Array.isArray(db.characterAuthorTagsByOwner['友家'])?db.characterAuthorTagsByOwner['友家']:[];
-db.characterStyleTags=Array.isArray(db.characterStyleTags)?db.characterStyleTags:[UNCAT];
-
-delete db.authorTags;
-
-const migrateTags = (works) => (works || []).map(w => {
-  let tags = w.styleTags || (w.styleTag ? [w.styleTag] : [UNCAT]);
-  if (typeof tags === 'string') tags = [tags];
-  if (tags.length === 0) tags = [UNCAT];
-  return { ...w, styleTags: tags, pinned: !!w.pinned };
-});
-
-const migrateAuthors = (auths, tagsObj) => {
-  (auths || []).forEach(a => {
-    a.owner=({'自己的':'自用','其他老师的':'他人'}[a.owner]||a.owner||'自用');
-    a.works = migrateTags(a.works);
-    if(a.tag && !tagsObj[a.owner].includes(a.tag)) tagsObj[a.owner].push(a.tag);
-  });
-  return auths || [];
-};
-
-db.authors = migrateAuthors(db.authors, db.authorTagsByOwner);
-db.promptAuthors = migrateAuthors(db.promptAuthors, db.promptAuthorTagsByOwner);
-db.galleryAuthors = migrateAuthors(db.galleryAuthors, db.galleryAuthorTagsByOwner);
-db.characterAuthors = migrateAuthors(db.characterAuthors, db.characterAuthorTagsByOwner);
-
-function pruneEmptyTags(){
-  ['自用','他人'].forEach(own=>{
-    let list=db.authorTagsByOwner[own]||[];
-    db.authorTagsByOwner[own]=list.filter(tag=>db.authors.some(a=>a.owner===own&&a.tag===tag));
-    
-    let plist=db.promptAuthorTagsByOwner[own]||[];
-    db.promptAuthorTagsByOwner[own]=plist.filter(tag=>db.promptAuthors.some(a=>a.owner===own&&a.tag===tag));
-
-    let glist=db.galleryAuthorTagsByOwner[own]||[];
-    db.galleryAuthorTagsByOwner[own]=glist.filter(tag=>db.galleryAuthors.some(a=>a.owner===own&&a.tag===tag));
-  });
-  ['自家','友家'].forEach(own=>{
-    let clist=db.characterAuthorTagsByOwner[own]||[];
-    db.characterAuthorTagsByOwner[own]=clist.filter(tag=>db.characterAuthors.some(a=>a.owner===own&&a.tag===tag));
-  });
+function author(){return getSectionData().authors.find(a=>a.id===state.author)}
+function work(){return (author()?.works||[]).find(w=>w.id===state.work)}
+function matches(a){
+  let own=({'自己的':'自用','其他老师的':'他人'}[a.owner]||a.owner||'自用');
+  if (state.section === '角色') {
+    if (a.owner !== '自家' && a.owner !== '友家') a.owner = '自家';
+    return a.owner === state.filters.owner && (state.authorTag==='全部'||(a.tag||a.name)===state.authorTag);
+  }
+  return (a.version||'V5')===state.filters.version && own===state.filters.owner && (state.authorTag==='全部'||(a.tag||a.name)===state.authorTag);
 }
-pruneEmptyTags();
+function img(src){return src?`<img src="${src}" alt="">`:`<div class="placeholder">✳</div>`}
+function filtered(){
+  return getSectionData().authors.filter(matches).filter(a=>!state.query||a.name.toLowerCase().includes(state.query.toLowerCase()));
+}
+function empty(){return `<div class="empty"><b>这里还没有收藏</b>点右下角的 ＋ 添加第一位。</div>`}
+function ownerTags(){return getSectionData().authorTags[state.filters.owner]||(getSectionData().authorTags[state.filters.owner]=[])}
 
 function getSectionData() {
   if (state.section === '提示词') {
@@ -488,34 +521,6 @@ function allStyleTags(){
   return out;
 }
 
-const $=id=>document.getElementById(id);
-function load(){try{return JSON.parse(localStorage.getItem(KEY))||{authors:[]}}catch{return{authors:[]}}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch{notify('本地空间不足，请导出备份或缩小封面图片')}}
-function uid(){return 'id-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7)}
-function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function notify(s){$('notice').textContent=s;$('notice').classList.add('show');clearTimeout(notify.t);notify.t=setTimeout(()=>$('notice').classList.remove('show'),1900)}
-function confirmBox(message,yes){showModal(`<h3>确认一下</h3><div class="confirmtext" style="font-size:13px;color:var(--muted);line-height:1.7">${esc(message)}</div><div class="modalactions"><button class="smallbtn" id="no">取消</button><button class="smallbtn primarytag" id="yes">确定</button></div>`);$('no').onclick=hideModal;$('yes').onclick=()=>{hideModal();yes()}}
-function showModal(html){$('modal').innerHTML=html;$('modalBack').classList.add('show')}
-function hideModal(){$('modalBack').classList.remove('show');editing=null;imageData=null;}
-$('modalBack').onclick=e=>{if(e.target.id==='modalBack')hideModal()};
-
-function author(){return getSectionData().authors.find(a=>a.id===state.author)}
-function work(){return (author()?.works||[]).find(w=>w.id===state.work)}
-function matches(a){
-  let own=({'自己的':'自用','其他老师的':'他人'}[a.owner]||a.owner||'自用');
-  if (state.section === '角色') {
-    if (a.owner !== '自家' && a.owner !== '友家') a.owner = '自家';
-    return a.owner === state.filters.owner && (state.authorTag==='全部'||(a.tag||a.name)===state.authorTag);
-  }
-  return (a.version||'V5')===state.filters.version && own===state.filters.owner && (state.authorTag==='全部'||(a.tag||a.name)===state.authorTag);
-}
-function img(src){return src?`<img src="${src}" alt="">`:`<div class="placeholder">✳</div>`}
-function filtered(){
-  return getSectionData().authors.filter(matches).filter(a=>!state.query||a.name.toLowerCase().includes(state.query.toLowerCase()));
-}
-function empty(){return `<div class="empty"><b>这里还没有收藏</b>点右下角的 ＋ 添加第一位。</div>`}
-function ownerTags(){return getSectionData().authorTags[state.filters.owner]||(getSectionData().authorTags[state.filters.owner]=[])}
-
 function removeEmptyAuthor(a){
   if(a&&a.works.length===0){
     let data = getSectionData();
@@ -527,6 +532,23 @@ function removeEmptyAuthor(a){
     return true;
   }
   return false;
+}
+
+function pruneEmptyTags(){
+  ['自用','他人'].forEach(own=>{
+    let list=db.authorTagsByOwner[own]||[];
+    db.authorTagsByOwner[own]=list.filter(tag=>db.authors.some(a=>a.owner===own&&a.tag===tag));
+    
+    let plist=db.promptAuthorTagsByOwner[own]||[];
+    db.promptAuthorTagsByOwner[own]=plist.filter(tag=>db.promptAuthors.some(a=>a.owner===own&&a.tag===tag));
+
+    let glist=db.galleryAuthorTagsByOwner[own]||[];
+    db.galleryAuthorTagsByOwner[own]=glist.filter(tag=>db.galleryAuthors.some(a=>a.owner===own&&a.tag===tag));
+  });
+  ['自家','友家'].forEach(own=>{
+    let clist=db.characterAuthorTagsByOwner[own]||[];
+    db.characterAuthorTagsByOwner[own]=clist.filter(tag=>db.characterAuthors.some(a=>a.owner===own&&a.tag===tag));
+  });
 }
 
 function getAddedAt(w){
@@ -594,7 +616,7 @@ function render(){
 function renderAuthorTags(){
  let bar=$('authorTagbar');if(!bar)return;let tags=ownerTags();
  bar.innerHTML=`<button class="tagplus" id="addAuthorTag" title="添加标签">＋</button><button class="authorchip ${state.authorTag==='全部'?'active':''}" data-author-tag="全部">全部</button>${tags.map(t=>`<button class="authorchip ${state.authorTag===t?'active':''}" data-author-tag="${esc(t)}">${esc(t)}</button>`).join('')}`;
- $('addAuthorTag').onclick=()=>{showModal(`<h3>添加${state.filters.owner}标签</h3><div class="field"><label>标签名称</label><input id="newAuthorTag" maxlength="20" placeholder="例如：收藏、待整理"></div><div class="hint">没有作品的标签会在删除或刷新后自动清理。</div><div class="modalactions"><button class="smallbtn" id="cancelTag">取消</button><button class="smallbtn primarytag" id="saveTag">添加</button></div>`);$('cancelTag').onclick=hideModal;$('saveTag').onclick=()=>{let v=$('newAuthorTag').value.trim();if(!v)return notify('先写一个标签名');if(!ownerTags().includes(v))ownerTags().push(v);state.authorTag=v;save();hideModal();render()}};
+ $('addAuthorTag').onclick=()=>{showModal(`<h3>添加${state.filters.owner}标签</h3><div class="field"><label>标签名称</label><input id="newAuthorTag" maxlength="20" placeholder="例如：收藏、待整理"></div><div class="hint">没有作品的标签会在删除或刷新后自动清理。</div><div class="modalactions"><button class="smallbtn" id="cancelTag">取消</button><button class="smallbtn primarytag" id="saveTag">添加</button></div>`);$('cancelTag').onclick=hideModal;$('saveTag').onclick=()=>{let v=$('newAuthorTag').value.trim();if(!v)return notify('先写一个标签名');if(!ownerTags().includes(v))ownerTags().push(v);save();state.authorTag=v;hideModal();render()}};
  document.querySelectorAll('[data-author-tag]').forEach(b=>b.onclick=()=>{state.authorTag=b.dataset.authorTag;state.slide=0;render()});
 }
 
@@ -770,7 +792,7 @@ function renderAuthor(){
  $('batchEditBtn')?.addEventListener('click', ()=>{
    state.batchEditMode = !state.batchEditMode;
    state.selectedWorks.clear();
-   if (!state.batchEditMode && state.mode === 'carousel') state.mode = 'grid'; // 退出编辑时，若原本是轮播就保持轮播
+   if (!state.batchEditMode && state.mode === 'carousel') state.mode = 'grid';
    render();
  });
  $('toggleModeBtn')?.addEventListener('click', ()=>{state.mode=state.mode==='grid'?'carousel':'grid';state.slide=0;render();});
@@ -790,7 +812,8 @@ function renderAuthor(){
      confirmBox(`确定删除选中的 ${state.selectedWorks.size} 张吗？`, () => {
        a.works = a.works.filter(w => !state.selectedWorks.has(w.id));
        const removed = removeEmptyAuthor(a);
-       save(); state.selectedWorks.clear(); state.batchEditMode = false;
+       save();
+       state.selectedWorks.clear(); state.batchEditMode = false;
        if(removed){state.page='home';state.author=null;state.authorTag='全部';}
        render(); notify('已删除');
      });
@@ -1118,7 +1141,7 @@ async function downloadWork(w){
   }catch(e){notify('下载失败：'+(e.message||'未知错误'))}
 }
 
-/* ---------- 图片压缩 ---------- */
+/* ---------- 图片压缩 (画质恢复) ---------- */
 async function compressImage(file, maxSize = 1200) {
   return new Promise(resolve => {
     let fr = new FileReader();
@@ -1133,7 +1156,7 @@ async function compressImage(file, maxSize = 1200) {
         let c = document.createElement('canvas');
         c.width = W; c.height = H;
         c.getContext('2d').drawImage(im, 0, 0, W, H);
-        resolve(c.toDataURL('image/jpeg', 0.86));
+        resolve(c.toDataURL('image/jpeg', 0.8));
       };
       im.onerror = () => resolve(fr.result);
       im.src = fr.result;
@@ -1141,7 +1164,24 @@ async function compressImage(file, maxSize = 1200) {
     fr.readAsDataURL(file);
   });
 }
-async function crop832(file){return new Promise(resolve=>{let fr=new FileReader();fr.onload=()=>{let im=new Image();im.onload=()=>{let W=832,H=1216,c=document.createElement('canvas');c.width=W;c.height=H;let scale=Math.max(W/im.width,H/im.height),sw=W/scale,sh=H/scale,sx=(im.width-sw)/2,sy=(im.height-sh)/2;c.getContext('2d').drawImage(im,sx,sy,sw,sh,0,0,W,H);resolve(c.toDataURL('image/jpeg',.86))};im.onerror=()=>resolve(fr.result);im.src=fr.result};fr.readAsDataURL(file)})}
+async function crop832(file){
+  return new Promise(resolve=>{
+    let fr=new FileReader();
+    fr.onload=()=>{
+      let im=new Image();
+      im.onload=()=>{
+        let W=832,H=1216,c=document.createElement('canvas');
+        c.width=W;c.height=H;
+        let scale=Math.max(W/im.width,H/im.height),sw=W/scale,sh=H/scale,sx=(im.width-sw)/2,sy=(im.height-sh)/2;
+        c.getContext('2d').drawImage(im,sx,sy,sw,sh,0,0,W,H);
+        resolve(c.toDataURL('image/jpeg', 0.8));
+      };
+      im.onerror=()=>resolve(fr.result);
+      im.src=fr.result
+    };
+    fr.readAsDataURL(file)
+  })
+}
 
 /* ---------- 编辑弹窗 ---------- */
 function ownerTagsForEditor(item){
@@ -1253,7 +1293,10 @@ function openEditor(type,item=null){
             let b64 = await compressImage(editing.galleryFiles[i]);
             a.works.unshift({ id: uid(), addedAt: Date.now(), name: String(len + i + 1), image: b64, styleTags: [UNCAT], pinned: false });
           }
-          save(); hideModal(); render(); notify(`已成功添加 ${editing.galleryFiles.length} 张图片`);
+          save(); 
+          hideModal(); 
+          render(); 
+          notify(`已成功添加 ${editing.galleryFiles.length} 张图片`);
           return;
         } else {
           notify('请先选择图片'); return;
@@ -1272,7 +1315,10 @@ function openEditor(type,item=null){
       if(w)Object.assign(w,vals);
       else{a.works.unshift({id:uid(),addedAt:Date.now(),...vals});const authorIndex=data.authors.findIndex(x=>x.id===a.id);if(authorIndex>0){data.authors.splice(authorIndex,1);data.authors.unshift(a)}}
     }
-    save();hideModal();render();notify('已保存');
+    save();
+    hideModal();
+    render();
+    notify('已保存');
   };
 }
 
@@ -1456,7 +1502,15 @@ $('settingsBtn').onclick=()=>{
     `;
   }).join('');
 
-  showModal(`<h3>画廊设置</h3><div class="field"><label>整体界面主题</label><div class="theme-grid">${themeHtml}</div></div><div class="field"><label>本地数据备份</label><div style="display:flex;gap:8px"><button class="smallbtn" id="export" style="flex:1">导出 JSON</button><button class="smallbtn" id="import" style="flex:1">导入 JSON</button></div><div class="hint">图片与提示词仅保存在当前浏览器，建议定期导出。</div></div><div class="modalactions"><button class="smallbtn" id="settingsClose">完成</button></div>`);
+  showModal(`<h3>画廊设置</h3>
+    <div class="field"><label>存储容量</label>
+      <div style="background:var(--field);border:1px solid var(--line);padding:10px 12px;border-radius:12px;font-size:13px;">
+        正在使用本地数据库 (IndexedDB) 存储，不再受 5MB 限制，容量几乎无上限。
+      </div>
+    </div>
+    <div class="field"><label>整体界面主题</label><div class="theme-grid">${themeHtml}</div></div>
+    <div class="field"><label>本地数据备份</label><div style="display:flex;gap:8px"><button class="smallbtn" id="export" style="flex:1">导出 JSON</button><button class="smallbtn" id="import" style="flex:1">导入 JSON</button></div><div class="hint">图片与提示词仅保存在当前浏览器，建议定期导出。</div></div>
+    <div class="modalactions"><button class="smallbtn" id="settingsClose">完成</button></div>`);
   
   const savedTheme = localStorage.getItem('prompt-atelier-theme') || 'paper';
   document.querySelectorAll('.theme-option').forEach(b=>{
@@ -1507,26 +1561,86 @@ function importData(){let input=document.createElement('input');input.type='file
   pruneEmptyTags();save();state.page='home';state.authorTag='全部';state.filters.owner='他人';hideModal();render();notify('备份导入成功')
 })}catch{notify('文件格式不正确')}};input.click()}
 
-document.querySelectorAll('.bottom-nav .tab').forEach(b=>b.onclick=()=>{
-  state.section=b.dataset.section;
-  state.page='home';
-  state.authorTag='全部';
-  state.workStyles=['全部'];
-  state.batchEditMode = false;
-  state.selectedWorks.clear();
-  if (state.section === '角色') {
-    if (state.filters.owner !== '自家' && state.filters.owner !== '友家') {
-      state.filters.owner = '自家';
+/* ---------- 页面初始化 ---------- */
+async function init() {
+  db = await load();
+  
+  // 数据规范化
+  db.authors=Array.isArray(db.authors)?db.authors:[];
+  db.authorTagsByOwner=db.authorTagsByOwner||{'自用':[],'他人':[]};
+  db.authorTagsByOwner['自用']=Array.isArray(db.authorTagsByOwner['自用'])?db.authorTagsByOwner['自用']:[];
+  db.authorTagsByOwner['他人']=Array.isArray(db.authorTagsByOwner['他人'])?db.authorTagsByOwner['他人']:[];
+  db.styleTags=Array.isArray(db.styleTags)?db.styleTags.slice():DEFAULT_STYLES.slice();
+
+  db.promptAuthors=Array.isArray(db.promptAuthors)?db.promptAuthors:[];
+  db.promptAuthorTagsByOwner=db.promptAuthorTagsByOwner||{'自用':[],'他人':[]};
+  db.promptAuthorTagsByOwner['自用']=Array.isArray(db.promptAuthorTagsByOwner['自用'])?db.promptAuthorTagsByOwner['自用']:[];
+  db.promptAuthorTagsByOwner['他人']=Array.isArray(db.promptAuthorTagsByOwner['他人'])?db.promptAuthorTagsByOwner['他人']:[];
+  db.promptStyleTags=Array.isArray(db.promptStyleTags)?db.promptStyleTags:[UNCAT];
+
+  db.galleryAuthors=Array.isArray(db.galleryAuthors)?db.galleryAuthors:[];
+  db.galleryAuthorTagsByOwner=db.galleryAuthorTagsByOwner||{'自用':[],'他人':[]};
+  db.galleryAuthorTagsByOwner['自用']=Array.isArray(db.galleryAuthorTagsByOwner['自用'])?db.galleryAuthorTagsByOwner['自用']:[];
+  db.galleryAuthorTagsByOwner['他人']=Array.isArray(db.galleryAuthorTagsByOwner['他人'])?db.galleryAuthorTagsByOwner['他人']:[];
+  db.galleryStyleTags=Array.isArray(db.galleryStyleTags)?db.galleryStyleTags:[UNCAT];
+
+  db.characterAuthors=Array.isArray(db.characterAuthors)?db.characterAuthors:[];
+  db.characterAuthorTagsByOwner=db.characterAuthorTagsByOwner||{'自家':[],'友家':[]};
+  db.characterAuthorTagsByOwner['自家']=Array.isArray(db.characterAuthorTagsByOwner['自家'])?db.characterAuthorTagsByOwner['自家']:[];
+  db.characterAuthorTagsByOwner['友家']=Array.isArray(db.characterAuthorTagsByOwner['友家'])?db.characterAuthorTagsByOwner['友家']:[];
+  db.characterStyleTags=Array.isArray(db.characterStyleTags)?db.characterStyleTags:[UNCAT];
+
+  delete db.authorTags;
+
+  const migrateTags = (works) => (works || []).map(w => {
+    let tags = w.styleTags || (w.styleTag ? [w.styleTag] : [UNCAT]);
+    if (typeof tags === 'string') tags = [tags];
+    if (tags.length === 0) tags = [UNCAT];
+    return { ...w, styleTags: tags, pinned: !!w.pinned };
+  });
+
+  const migrateAuthors = (auths, tagsObj) => {
+    (auths || []).forEach(a => {
+      a.owner=({'自己的':'自用','其他老师的':'他人'}[a.owner]||a.owner||'自用');
+      a.works = migrateTags(a.works);
+      if(a.tag && !tagsObj[a.owner].includes(a.tag)) tagsObj[a.owner].push(a.tag);
+    });
+    return auths || [];
+  };
+
+  db.authors = migrateAuthors(db.authors, db.authorTagsByOwner);
+  db.promptAuthors = migrateAuthors(db.promptAuthors, db.promptAuthorTagsByOwner);
+  db.galleryAuthors = migrateAuthors(db.galleryAuthors, db.galleryAuthorTagsByOwner);
+  db.characterAuthors = migrateAuthors(db.characterAuthors, db.characterAuthorTagsByOwner);
+
+  pruneEmptyTags();
+
+  // 绑定底部导航
+  document.querySelectorAll('.bottom-nav .tab').forEach(b=>b.onclick=()=>{
+    state.section=b.dataset.section;
+    state.page='home';
+    state.authorTag='全部';
+    state.workStyles=['全部'];
+    state.batchEditMode = false;
+    state.selectedWorks.clear();
+    if (state.section === '角色') {
+      if (state.filters.owner !== '自家' && state.filters.owner !== '友家') {
+        state.filters.owner = '自家';
+      }
+    } else {
+      if (state.filters.owner !== '他人' && state.filters.owner !== '自用') {
+        state.filters.owner = '他人';
+      }
     }
-  } else {
-    if (state.filters.owner !== '他人' && state.filters.owner !== '自用') {
-      state.filters.owner = '他人';
-    }
-  }
+    render();
+  });
+
+  let savedTheme=localStorage.getItem('prompt-atelier-theme')||'paper';
+  applyTheme(savedTheme);
   render();
-});
-let savedTheme=localStorage.getItem('prompt-atelier-theme')||'paper';applyTheme(savedTheme);
-render();
+}
+
+init();
 
 // 注册 Service Worker（仅在 https / 在线环境生效，本地 file:// 自动跳过）
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
